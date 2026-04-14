@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SolPolice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app-shell">
+    <section class="hero-card">
+      <div class="topbar">
+        <div class="brand-lockup">
+          <div class="logo-mark" aria-hidden="true">
+            <span class="logo-sun"></span>
+            <span class="logo-shield"></span>
+          </div>
+          <span class="brand-pill">SolPolice</span>
+        </div>
+        <button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false">Light Mode</button>
+      </div>
+
+      <p class="eyebrow">Wallet intelligence for Solana</p>
+      <h1>SolPolice</h1>
+      <p class="subtitle">
+        Investigate any Solana wallet with fast risk signals, transaction activity, and a clean trust score built for demos.
+      </p>
+
+      <form id="walletForm" class="input-panel">
+        <label class="sr-only" for="walletInput">Solana wallet address</label>
+
+        <div class="input-row">
+          <input
+            id="walletInput"
+            type="text"
+            placeholder="Paste Solana wallet address"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button id="analyzeButton" type="submit">Analyze Wallet</button>
+        </div>
+
+        <div class="quick-actions">
+          <button id="sampleWalletButton" class="secondary-button" type="button">Use Sample Wallet</button>
+        </div>
+
+        <p id="feedbackMessage" class="feedback-message" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section id="resultSection" class="result-section hidden" aria-live="polite">
+      <article class="result-card">
+        <div class="result-header">
+          <div>
+            <p class="card-label">SolPolice Report</p>
+            <h2>Wallet Risk Overview</h2>
+          </div>
+          <span id="statusBadge" class="status-badge">Safe</span>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <span class="metric-label">Wallet Address</span>
+            <p id="walletAddress" class="wallet-text">-</p>
+          </div>
+
+          <div class="metric-box">
+            <span class="metric-label">SOL Balance</span>
+            <p id="walletBalance" class="metric-value">0.0000 SOL</p>
+          </div>
+
+          <div class="metric-box">
+            <span class="metric-label">Risk Score</span>
+            <p id="riskScore" class="metric-value">100 / 100</p>
+          </div>
+
+          <div class="metric-box">
+            <span class="metric-label">Transaction Count</span>
+            <p id="transactionCount" class="metric-value">0</p>
+          </div>
+        </div>
+
+        <div class="score-panel">
+          <div class="score-panel-header">
+            <span class="metric-label">Risk Score Visual</span>
+            <span id="scoreStatusText" class="score-status-text">Safe zone</span>
+          </div>
+          <div class="score-track">
+            <div id="scoreFill" class="score-fill"></div>
+          </div>
+        </div>
+
+        <div class="signal-grid">
+          <div class="detail-panel">
+            <h3>Watched Status</h3>
+            <p id="watchedStatus" class="signal-value signal-badge signal-badge-safe">No strong signs</p>
+            <p id="watchedNote" class="signal-note">Watching signals will appear after analysis.</p>
+          </div>
+
+          <div class="detail-panel">
+            <h3>Compromise Check</h3>
+            <p id="compromisedStatus" class="signal-value signal-badge signal-badge-safe">No strong signs</p>
+            <p id="compromisedNote" class="signal-note">Compromise signals will appear after analysis.</p>
+          </div>
+        </div>
+
+        <div class="details-grid">
+          <div class="detail-panel">
+            <h3>Warnings</h3>
+            <ul id="warningsList" class="info-list">
+              <li>No warnings yet.</li>
+            </ul>
+          </div>
+
+          <div class="detail-panel">
+            <h3>Last 3 Transactions</h3>
+            <ul id="transactionsList" class="info-list">
+              <li>No transactions yet.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
