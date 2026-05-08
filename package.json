@@ -1,0 +1,15 @@
+{
+  "name": "solpolice",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SolPolice wallet trust and scam-prevention layer for Solana",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "check": "node --check server.js && node --check script.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: solpolice
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: HELIUS_RPC_URL
+        sync: false
