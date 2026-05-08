@@ -1,14 +1,9 @@
-// Use the local proxy for the safest setup (API key stays on the server).
 const API_BASE_URL = window.location.origin;
-const RPC_PROXY_URL = `${API_BASE_URL}/rpc`;
 const ANALYZE_API_URL = `${API_BASE_URL}/analyze`;
 const REPORTS_API_URL = `${API_BASE_URL}/reports`;
 const WATCHLIST_API_URL = `${API_BASE_URL}/watchlist`;
 const REVIEW_API_URL = `${API_BASE_URL}/review`;
-const RPC_ENDPOINTS = [RPC_PROXY_URL];
-const LAMPORTS_PER_SOL = 1_000_000_000;
 const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]+$/;
-const REQUEST_TIMEOUT_MS = 12000;
 const SAMPLE_WALLET = "Vote111111111111111111111111111111111111111";
 
 const walletForm = document.getElementById("walletForm");
@@ -48,6 +43,7 @@ const compromisedStatus = document.getElementById("compromisedStatus");
 const compromisedNote = document.getElementById("compromisedNote");
 const reviewLabel = document.getElementById("reviewLabel");
 const reviewNoteInput = document.getElementById("reviewNoteInput");
+
 let latestReportText = "";
 let currentAnalyzedWallet = "";
 
@@ -91,7 +87,7 @@ async function handleAnalyze(event) {
     const analysis = await analyzeWallet(wallet);
     renderResults(analysis);
     await loadHistoryPanels();
-    showFeedback("Analysis complete.");
+    showFeedback(analysis.stale ? "Analysis complete. Cached report used because live RPC is rate-limited." : "Analysis complete.");
     requestAnimationFrame(() => {
       resultSection.scrollIntoView({ behavior: "auto", block: "start" });
       window.location.hash = "resultSection";
@@ -145,250 +141,9 @@ async function fetchJson(url) {
   return payload;
 }
 
-async function callSolanaRpc(method, params) {
-  const endpoints = getRpcEndpoints();
-  let lastError = null;
-
-  for (const endpoint of endpoints) {
-    try {
-      const result = await callRpcWithEndpoint(endpoint, method, params);
-      return result;
-    } catch (error) {
-      lastError = normalizeFetchError(error, endpoint);
-    }
-  }
-
-  throw lastError || new Error("Unable to reach Solana RPC");
-}
-
-async function callRpcWithEndpoint(endpoint, method, params) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: Date.now(),
-        method,
-        params
-      })
-    });
-
-    if (!response.ok) {
-      throw createRpcError(response.status, endpoint);
-    }
-
-    const payload = await response.json();
-
-    if (payload.error) {
-      const rpcError = new Error(payload.error.message || "RPC returned an error");
-      rpcError.userMessage = payload.error.message || "RPC returned an error";
-      throw rpcError;
-    }
-
-    return payload.result;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-function createRpcError(status, endpoint) {
-  const activeCustomRpc = getActiveCustomRpcUrl();
-  const error = new Error(`RPC request failed with status ${status} from ${endpoint}`);
-
-  if (status === 403) {
-    error.userMessage = "Your RPC proxy was blocked by the upstream provider. Check your Helius plan or API key.";
-  } else if (status === 429) {
-    error.userMessage = "Rate limit reached on the RPC provider. Please wait a little and try again.";
-  } else {
-    error.userMessage = "RPC proxy is unavailable. Make sure the local proxy server is running.";
-  }
-
-  return error;
-}
-
-function normalizeFetchError(error, endpoint) {
-  const activeCustomRpc = getActiveCustomRpcUrl();
-
-  if (error.name === "AbortError") {
-    const timeoutError = new Error(`Request timed out for ${endpoint}`);
-    timeoutError.userMessage = "The Solana RPC is taking too long to respond. Please retry.";
-    return timeoutError;
-  }
-
-  if (error.userMessage) {
-    return error;
-  }
-
-  const networkError = new Error(error.message || `Network error while connecting to ${endpoint}`);
-  networkError.userMessage = "Browser could not reach the local RPC proxy. Start the proxy server and try again.";
-  return networkError;
-}
-
 function isInvalidAddressError(error) {
   const message = String(error?.message || "").toLowerCase();
   return message.includes("invalid") || message.includes("base58");
-}
-
-function buildRiskAnalysis(balance, signatures) {
-  let score = 100;
-  const warnings = [];
-  const transactionTotal = signatures.length;
-  const failedTransactions = signatures.filter((item) => item.err).length;
-  const recentTransactions = signatures.filter((item) => {
-    if (!item.blockTime) {
-      return false;
-    }
-
-    const ageInHours = (Date.now() / 1000 - item.blockTime) / 3600;
-    return ageInHours <= 24;
-  }).length;
-
-  if (balance < 0.01) {
-    score -= 30;
-    warnings.push("Very low SOL balance detected. This wallet may be inactive or newly created.");
-  }
-
-  if (transactionTotal === 0) {
-    score -= 20;
-    warnings.push("No transactions found for this wallet.");
-  }
-
-  if (transactionTotal >= 40) {
-    score -= 20;
-    warnings.push("High recent transaction activity detected.");
-  }
-
-  if (failedTransactions >= 3 || recentTransactions >= 15) {
-    score -= 10;
-    warnings.push("Suspicious pattern noticed from failed or very rapid recent transactions.");
-  }
-
-  score = Math.max(0, score);
-
-  if (warnings.length === 0) {
-    warnings.push("No major warning signs were detected from these basic checks.");
-  }
-
-  const watchSignals = buildWatchSignals({
-    transactionTotal,
-    recentTransactions,
-    failedTransactions
-  });
-
-  const compromiseSignals = buildCompromiseSignals({
-    balance,
-    recentTransactions,
-    failedTransactions,
-    transactionTotal
-  });
-
-  return {
-    score,
-    warnings,
-    transactionTotal,
-    status: getRiskStatus(score),
-    watched: watchSignals,
-    compromised: compromiseSignals
-  };
-}
-
-function buildWatchSignals(data) {
-  const notes = [];
-
-  if (data.recentTransactions >= 15) {
-    notes.push("The wallet has unusually heavy activity in the last 24 hours.");
-  }
-
-  if (data.failedTransactions >= 3) {
-    notes.push("Several failed transactions may suggest repeated probing or testing.");
-  }
-
-  if (data.transactionTotal >= 40) {
-    notes.push("The wallet shows a high volume of recent signatures.");
-  }
-
-  if (notes.length >= 2) {
-    return {
-      label: "Likely being watched",
-      note: notes.join(" "),
-      className: "signal-badge-danger"
-    };
-  }
-
-  if (notes.length === 1) {
-    return {
-      label: "Possibly being watched",
-      note: notes[0],
-      className: "signal-badge-warning"
-    };
-  }
-
-  return {
-    label: "No strong signs",
-    note: "No obvious watch-style behavior was inferred from these recent signatures.",
-    className: "signal-badge-safe"
-  };
-}
-
-function buildCompromiseSignals(data) {
-  const notes = [];
-
-  if (data.failedTransactions >= 5) {
-    notes.push("Repeated failed transactions can be a warning sign of unsafe or unstable wallet activity.");
-  }
-
-  if (data.balance < 0.01 && data.transactionTotal > 10) {
-    notes.push("The wallet has activity but currently holds almost no SOL.");
-  }
-
-  if (data.recentTransactions >= 20) {
-    notes.push("Very rapid recent activity can sometimes appear in compromised or automated wallet flows.");
-  }
-
-  if (notes.length >= 2) {
-    return {
-      label: "Possible compromise",
-      note: notes.join(" "),
-      className: "signal-badge-danger"
-    };
-  }
-
-  return {
-    label: "No strong signs",
-    note: notes[0] || "No strong compromise pattern was inferred from the available RPC data.",
-    className: notes[0] ? "signal-badge-warning" : "signal-badge-safe"
-  };
-}
-
-function getRiskStatus(score) {
-  if (score >= 80) {
-    return {
-      label: "\u2705 Safe",
-      className: "status-safe",
-      scoreText: "Safe zone"
-    };
-  }
-
-  if (score >= 50) {
-    return {
-      label: "\u26A0\uFE0F Risky",
-      className: "status-risky",
-      scoreText: "Needs review"
-    };
-  }
-
-  return {
-    label: "\uD83D\uDEA8 High Risk",
-    className: "status-high-risk",
-    scoreText: "High-risk zone"
-  };
 }
 
 function renderResults(analysis) {
@@ -468,7 +223,7 @@ function renderResults(analysis) {
     const txTime = tx.blockTime
       ? new Date(tx.blockTime * 1000).toLocaleString()
       : "Time unavailable";
-    const txStatus = tx.err ? "Failed" : "Success";
+    const txStatus = tx.status || "Unknown";
 
     item.innerHTML = `
       <a
@@ -480,7 +235,7 @@ function renderResults(analysis) {
         ${signaturePreview}
       </a>
       <br>
-      <span>${txStatus} \u2022 ${txTime}</span>
+      <span>${txStatus} • ${txTime}</span>
     `;
 
     transactionsList.appendChild(item);
@@ -539,14 +294,14 @@ function renderWatchlist(entries) {
 
 function formatStatusLabel(label) {
   if (label === "Safe") {
-    return "\u2705 Safe";
+    return "✅ Safe";
   }
 
   if (label === "Risky") {
-    return "\u26A0\uFE0F Risky";
+    return "⚠️ Risky";
   }
 
-  return "\uD83D\uDEA8 High Risk";
+  return "🚨 High Risk";
 }
 
 function toStatusClassName(level) {
@@ -583,20 +338,6 @@ function toManualReviewBadgeClass(label) {
   }
 
   return "signal-badge-danger";
-}
-
-function getRpcEndpoints() {
-  const activeCustomRpc = getActiveCustomRpcUrl();
-
-  if (activeCustomRpc) {
-    return [activeCustomRpc];
-  }
-
-  return [...RPC_ENDPOINTS];
-}
-
-function getActiveCustomRpcUrl() {
-  return RPC_PROXY_URL || getStoredRpcUrl();
 }
 
 function showFeedback(message) {
@@ -678,14 +419,6 @@ async function saveManualReview() {
     showFeedback("Manual review saved.");
   } catch (error) {
     showFeedback(error.message || "Failed to save manual review.");
-  }
-}
-
-function getStoredRpcUrl() {
-  try {
-    return localStorage.getItem("solana-risk-checker-rpc-url") || "";
-  } catch (error) {
-    return "";
   }
 }
 
