@@ -1,9 +1,10 @@
-const API_BASE_URL = window.location.origin;
-const ANALYZE_API_URL = `${API_BASE_URL}/analyze`;
-const REPORTS_API_URL = `${API_BASE_URL}/reports`;
-const WATCHLIST_API_URL = `${API_BASE_URL}/watchlist`;
-const REVIEW_API_URL = `${API_BASE_URL}/review`;
+// GitHub Pages mode:
+// We call Alchemy directly from the browser so the app works as a static site.
+// Rotate this endpoint after the hackathon if you do not want it exposed long-term.
+const ALCHEMY_RPC_URL = "https://solana-mainnet.g.alchemy.com/v2/Hv2MIkIIADLJ1N68QDGft";
+const LAMPORTS_PER_SOL = 1_000_000_000;
 const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]+$/;
+const REQUEST_TIMEOUT_MS = 12000;
 const SAMPLE_WALLET = "Vote111111111111111111111111111111111111111";
 
 const walletForm = document.getElementById("walletForm");
@@ -45,10 +46,9 @@ const reviewLabel = document.getElementById("reviewLabel");
 const reviewNoteInput = document.getElementById("reviewNoteInput");
 
 let latestReportText = "";
-let currentAnalyzedWallet = "";
 
 loadThemePreference();
-loadHistoryPanels();
+renderStaticOnlyPanels();
 
 walletForm.addEventListener("submit", handleAnalyze);
 analyzeButton.addEventListener("click", handleAnalyze);
@@ -56,7 +56,7 @@ sampleWalletButton.addEventListener("click", fillSampleWallet);
 themeToggle.addEventListener("click", toggleTheme);
 copyReportButton.addEventListener("click", copyReport);
 downloadReportButton.addEventListener("click", downloadReport);
-saveReviewButton.addEventListener("click", saveManualReview);
+saveReviewButton.addEventListener("click", explainManualReviewUnavailable);
 walletInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     handleAnalyze(event);
@@ -86,8 +86,7 @@ async function handleAnalyze(event) {
   try {
     const analysis = await analyzeWallet(wallet);
     renderResults(analysis);
-    await loadHistoryPanels();
-    showFeedback(analysis.stale ? "Analysis complete. Cached report used because live RPC is rate-limited." : "Analysis complete.");
+    showFeedback("Analysis complete.");
     requestAnimationFrame(() => {
       resultSection.scrollIntoView({ behavior: "auto", block: "start" });
       window.location.hash = "resultSection";
@@ -95,12 +94,7 @@ async function handleAnalyze(event) {
   } catch (error) {
     console.error("Wallet analysis failed:", error);
     resultSection.classList.add("hidden");
-
-    if (isInvalidAddressError(error)) {
-      showFeedback("Invalid wallet address");
-    } else {
-      showFeedback(error.userMessage || "Network issue. Please try again in a moment.");
-    }
+    showFeedback(error.userMessage || "Network issue. Please try again in a moment.");
   } finally {
     setLoadingState(false);
   }
@@ -111,45 +105,365 @@ function isValidSolanaAddress(address) {
 }
 
 async function analyzeWallet(wallet) {
-  const response = await fetch(ANALYZE_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({ wallet })
-  });
+  const [balanceData, signaturesData] = await Promise.all([
+    callAlchemyRpc("getBalance", [wallet]),
+    callAlchemyRpc("getSignaturesForAddress", [wallet, { limit: 50 }])
+  ]);
 
-  const payload = await response.json();
+  const balanceInSol = (balanceData.value || 0) / LAMPORTS_PER_SOL;
+  const signatures = Array.isArray(signaturesData) ? signaturesData : [];
+  return buildWalletAnalysis(wallet, balanceInSol, signatures);
+}
 
-  if (!response.ok) {
-    const error = new Error(payload.error || "Wallet analysis failed.");
-    error.userMessage = payload.error || "Wallet analysis failed.";
+async function callAlchemyRpc(method, params) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(ALCHEMY_RPC_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: Date.now(),
+        method,
+        params
+      })
+    });
+
+    const payload = await response.json();
+
+    if (!response.ok) {
+      const error = new Error(payload.error?.message || `RPC request failed with status ${response.status}`);
+      error.userMessage = response.status === 429
+        ? "Too many requests for this RPC right now. Please wait a little and try again."
+        : "Alchemy RPC is temporarily unavailable. Please try again in a moment.";
+      throw error;
+    }
+
+    if (payload.error) {
+      const error = new Error(payload.error.message || "RPC returned an error");
+      error.userMessage = payload.error.message || "RPC returned an error";
+      throw error;
+    }
+
+    return payload.result;
+  } catch (error) {
+    if (error.name === "AbortError") {
+      error.userMessage = "The Solana RPC is taking too long to respond. Please retry.";
+    } else if (!error.userMessage) {
+      error.userMessage = "Browser could not reach the Alchemy Solana RPC endpoint.";
+    }
+
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  return payload;
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url);
-  const payload = await response.json();
+function buildWalletAnalysis(wallet, balanceInSol, signatures) {
+  let score = 100;
+  const reasons = [];
+  const warnings = [];
+  const transactionTotal = signatures.length;
+  const failedTransactions = signatures.filter((item) => item.err).length;
+  const failedRate = transactionTotal > 0 ? failedTransactions / transactionTotal : 0;
+  const recentTransactions = signatures.filter((item) => {
+    if (!item.blockTime) {
+      return false;
+    }
 
-  if (!response.ok) {
-    throw new Error(payload.error || "Request failed.");
+    const ageInHours = (Date.now() / 1000 - item.blockTime) / 3600;
+    return ageInHours <= 24;
+  }).length;
+
+  if (balanceInSol < 0.01) {
+    score -= 30;
+    reasons.push({
+      title: "Very low balance",
+      impact: -30,
+      detail: "This wallet holds less than 0.01 SOL, which can indicate inactivity, fresh setup, or drained funds."
+    });
+    warnings.push("Very low SOL balance detected. This wallet may be inactive or newly created.");
   }
 
-  return payload;
+  if (transactionTotal === 0) {
+    score -= 20;
+    reasons.push({
+      title: "No transaction history",
+      impact: -20,
+      detail: "The wallet has no visible signatures, so there is no behavioral history to build trust from."
+    });
+    warnings.push("No transactions found for this wallet.");
+  }
+
+  if (transactionTotal >= 40) {
+    score -= 20;
+    reasons.push({
+      title: "Heavy wallet activity",
+      impact: -20,
+      detail: "A high volume of recent signatures can indicate bot-like usage, farming, or aggressive operational activity."
+    });
+    warnings.push("High recent transaction activity detected.");
+  }
+
+  if (failedTransactions >= 3 || recentTransactions >= 15) {
+    score -= 10;
+    reasons.push({
+      title: "Suspicious transaction pattern",
+      impact: -10,
+      detail: "Repeated failures or rapid recent activity can be a signal of probing, unstable scripts, or suspicious automation."
+    });
+    warnings.push("Suspicious pattern noticed from failed or very rapid recent transactions.");
+  }
+
+  if (failedRate >= 0.25 && transactionTotal >= 8) {
+    score -= 10;
+    reasons.push({
+      title: "High failed-transaction ratio",
+      impact: -10,
+      detail: "A high share of failed signatures compared with total activity can indicate unstable scripts, probing, or wallet misuse."
+    });
+    warnings.push("A large share of this wallet's recent signatures have failed.");
+  }
+
+  score = Math.max(0, score);
+
+  if (reasons.length === 0) {
+    reasons.push({
+      title: "No major risk triggers",
+      impact: 0,
+      detail: "This wallet did not trigger any of the main warning rules in the current SolPolice trust model."
+    });
+    warnings.push("No major warning signs were detected from these basic checks.");
+  }
+
+  if (transactionTotal > 0 && transactionTotal <= 3) {
+    reasons.push({
+      title: "Limited behavioral history",
+      impact: 0,
+      detail: "There are only a few visible signatures, so SolPolice has limited evidence and the trust signals should be treated carefully."
+    });
+  }
+
+  const status = getRiskStatus(score);
+  const confidence = getConfidenceLevel(transactionTotal, recentTransactions);
+  const watched = buildWatchSignals({ transactionTotal, recentTransactions, failedTransactions, failedRate });
+  const compromised = buildCompromiseSignals({ balance: balanceInSol, recentTransactions, failedTransactions, transactionTotal, failedRate });
+  const reportIdValue = buildReportId(wallet);
+  const manualReview = {
+    label: "unreviewed",
+    title: "Static mode only",
+    note: "Manual reviews are disabled in the static GitHub Pages version of SolPolice."
+  };
+
+  const analysis = {
+    reportId: reportIdValue,
+    wallet,
+    balanceSol: Number(balanceInSol.toFixed(4)),
+    transactionCount: transactionTotal,
+    score,
+    status,
+    confidence,
+    reasons,
+    warnings,
+    breakdown: {
+      startingScore: 100,
+      deductions: reasons
+        .filter((reason) => reason.impact < 0)
+        .map((reason) => ({
+          label: reason.title,
+          value: reason.impact
+        })),
+      finalScore: score
+    },
+    watched,
+    compromised,
+    recentTransactions: signatures.slice(0, 3).map((tx) => ({
+      signature: tx.signature,
+      status: tx.err ? "Failed" : "Success",
+      blockTime: tx.blockTime || null
+    })),
+    summary: {
+      headline: score >= 80
+        ? "This wallet looks healthy based on current trust checks."
+        : score >= 50
+          ? "This wallet has some trust issues that deserve a second look."
+          : "This wallet shows multiple trust risks and should be treated carefully.",
+      analyzedAt: new Date().toISOString()
+    },
+    methodology: {
+      trustModel: "SolPolice heuristic trust model v1",
+      note: "This report is based on public wallet activity patterns and should be treated as a directional trust signal, not proof of compromise or surveillance."
+    },
+    shareReport: {
+      title: "SolPolice Trust Report",
+      summaryText: "",
+      exportedAt: new Date().toISOString()
+    },
+    manualReview
+  };
+
+  analysis.shareReport.summaryText = buildShareSummary(analysis);
+  return analysis;
 }
 
-function isInvalidAddressError(error) {
-  const message = String(error?.message || "").toLowerCase();
-  return message.includes("invalid") || message.includes("base58");
+function buildWatchSignals(data) {
+  const notes = [];
+  let riskPoints = 0;
+
+  if (data.recentTransactions >= 15) {
+    notes.push("The wallet has unusually heavy activity in the last 24 hours.");
+    riskPoints += 1;
+  }
+
+  if (data.failedTransactions >= 3) {
+    notes.push("Several failed transactions may suggest repeated probing or testing.");
+    riskPoints += 1;
+  }
+
+  if (data.transactionTotal >= 40) {
+    notes.push("The wallet shows a high volume of recent signatures.");
+    riskPoints += 1;
+  }
+
+  if (data.failedRate >= 0.25 && data.transactionTotal >= 8) {
+    notes.push("A high failed-transaction ratio can indicate unstable or aggressive wallet interaction attempts.");
+    riskPoints += 1;
+  }
+
+  if (riskPoints >= 3) {
+    return {
+      label: "Elevated watchlist risk",
+      note: `${notes.join(" ")} SolPolice is inferring watchlist risk from public wallet behavior, not confirming surveillance.`,
+      level: "danger"
+    };
+  }
+
+  if (riskPoints >= 1) {
+    return {
+      label: "Moderate watchlist risk",
+      note: `${notes[0]} This is a directional watchlist signal based on public activity patterns.`,
+      level: "warning"
+    };
+  }
+
+  return {
+    label: "Low watchlist risk",
+    note: "No strong watchlist-style activity patterns were inferred from these recent signatures.",
+    level: "safe"
+  };
+}
+
+function buildCompromiseSignals(data) {
+  const notes = [];
+  let riskPoints = 0;
+
+  if (data.failedTransactions >= 5) {
+    notes.push("Repeated failed transactions can be a warning sign of unsafe or unstable wallet activity.");
+    riskPoints += 1;
+  }
+
+  if (data.balance < 0.01 && data.transactionTotal > 10) {
+    notes.push("The wallet has activity but currently holds almost no SOL.");
+    riskPoints += 1;
+  }
+
+  if (data.recentTransactions >= 20) {
+    notes.push("Very rapid recent activity can sometimes appear in compromised or automated wallet flows.");
+    riskPoints += 1;
+  }
+
+  if (data.failedRate >= 0.35 && data.transactionTotal >= 8) {
+    notes.push("A large share of failed transactions increases compromise-style risk.");
+    riskPoints += 1;
+  }
+
+  if (riskPoints >= 3) {
+    return {
+      label: "Elevated compromise risk",
+      note: `${notes.join(" ")} SolPolice is surfacing compromise risk signals, not proving a wallet has been hacked.`,
+      level: "danger"
+    };
+  }
+
+  if (riskPoints >= 1) {
+    return {
+      label: "Moderate compromise risk",
+      note: `${notes[0]} This should be treated as a caution signal, not definitive proof of compromise.`,
+      level: "warning"
+    };
+  }
+
+  return {
+    label: "Low compromise risk",
+    note: "No strong compromise-style pattern was inferred from the available RPC data.",
+    level: "safe"
+  };
+}
+
+function getRiskStatus(score) {
+  if (score >= 80) {
+    return { label: "Safe", level: "safe", scoreText: "Safe zone" };
+  }
+
+  if (score >= 50) {
+    return { label: "Risky", level: "warning", scoreText: "Needs review" };
+  }
+
+  return { label: "High Risk", level: "danger", scoreText: "High-risk zone" };
+}
+
+function getConfidenceLevel(transactionTotal, recentTransactions) {
+  if (transactionTotal >= 20 || recentTransactions >= 10) {
+    return {
+      level: "high",
+      label: "High confidence",
+      detail: "The wallet has enough visible activity for SolPolice to form a stronger trust opinion."
+    };
+  }
+
+  if (transactionTotal >= 5) {
+    return {
+      level: "medium",
+      label: "Medium confidence",
+      detail: "The wallet has some visible history, but the trust report should still be treated as directional."
+    };
+  }
+
+  return {
+    level: "low",
+    label: "Low confidence",
+    detail: "There is limited wallet history, so SolPolice has less behavioral evidence to work with."
+  };
+}
+
+function buildReportId(wallet) {
+  const walletPrefix = wallet.slice(0, 6).toUpperCase();
+  const timestamp = Date.now().toString(36).toUpperCase();
+  return `SP-${walletPrefix}-${timestamp}`;
+}
+
+function buildShareSummary(analysis) {
+  return [
+    "SolPolice Trust Report",
+    `Wallet: ${analysis.wallet}`,
+    `Report ID: ${analysis.reportId}`,
+    `Risk Score: ${analysis.score}/100 (${analysis.status.label})`,
+    `Confidence: ${analysis.confidence.label}`,
+    `SOL Balance: ${analysis.balanceSol.toFixed(4)} SOL`,
+    `Watchlist Risk: ${analysis.watched.label}`,
+    `Compromise Risk: ${analysis.compromised.label}`,
+    `Top Warning: ${analysis.warnings[0] || "No major warning signs detected."}`
+  ].join("\n");
 }
 
 function renderResults(analysis) {
   resultSection.classList.remove("hidden");
   resultSection.classList.add("is-visible");
-  currentAnalyzedWallet = analysis.wallet;
   reportId.textContent = analysis.reportId;
   walletAddress.textContent = analysis.wallet;
   walletBalance.textContent = `${analysis.balanceSol.toFixed(4)} SOL`;
@@ -163,10 +477,10 @@ function renderResults(analysis) {
   confidenceStatus.className = `signal-value signal-badge ${toSignalBadgeClass(analysis.confidence.level)}`;
   confidenceNote.textContent = analysis.confidence.detail;
   manualReviewStatus.textContent = analysis.manualReview.title;
-  manualReviewStatus.className = `signal-value signal-badge ${toManualReviewBadgeClass(analysis.manualReview.label)}`;
+  manualReviewStatus.className = "signal-value signal-badge signal-badge-warning";
   manualReviewNote.textContent = analysis.manualReview.note;
-  reviewLabel.value = analysis.manualReview.label === "unreviewed" ? "under_review" : analysis.manualReview.label;
-  reviewNoteInput.value = analysis.manualReview.label === "unreviewed" ? "" : (analysis.manualReview.note || "");
+  reviewLabel.value = "under_review";
+  reviewNoteInput.value = "";
   watchedStatus.textContent = analysis.watched.label;
   watchedStatus.className = `signal-value signal-badge ${toSignalBadgeClass(analysis.watched.level)}`;
   watchedNote.textContent = analysis.watched.note;
@@ -175,7 +489,7 @@ function renderResults(analysis) {
   compromisedNote.textContent = analysis.compromised.note;
   latestReportText = analysis.shareReport.summaryText;
   reportHeadline.textContent = analysis.summary.headline;
-  methodologyNote.textContent = analysis.methodology.note;
+  methodologyNote.textContent = `${analysis.methodology.note} Static mode is active for this GitHub Pages build.`;
   reportOutput.value = analysis.shareReport.summaryText;
 
   breakdownList.innerHTML = "";
@@ -220,88 +534,36 @@ function renderResults(analysis) {
   analysis.recentTransactions.forEach((tx) => {
     const item = document.createElement("li");
     const signaturePreview = `${tx.signature.slice(0, 12)}...${tx.signature.slice(-12)}`;
-    const txTime = tx.blockTime
-      ? new Date(tx.blockTime * 1000).toLocaleString()
-      : "Time unavailable";
-    const txStatus = tx.status || "Unknown";
-
+    const txTime = tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString() : "Time unavailable";
     item.innerHTML = `
-      <a
-        class="tx-link"
-        href="https://solscan.io/tx/${tx.signature}"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+      <a class="tx-link" href="https://solscan.io/tx/${tx.signature}" target="_blank" rel="noopener noreferrer">
         ${signaturePreview}
       </a>
       <br>
-      <span>${txStatus} • ${txTime}</span>
+      <span>${tx.status} • ${txTime}</span>
     `;
-
     transactionsList.appendChild(item);
   });
 }
 
-async function loadHistoryPanels() {
-  try {
-    const [reportsData, watchlistData] = await Promise.all([
-      fetchJson(REPORTS_API_URL),
-      fetchJson(WATCHLIST_API_URL)
-    ]);
-
-    renderRecentReports(reportsData.reports || []);
-    renderWatchlist(watchlistData.watchlist || []);
-  } catch (error) {
-    console.error("Failed to load SolPolice history panels:", error);
-  }
-}
-
-function renderRecentReports(reports) {
-  recentReportsList.innerHTML = "";
-
-  if (!reports.length) {
-    const item = document.createElement("li");
-    item.textContent = "No reports stored yet.";
-    recentReportsList.appendChild(item);
-    return;
-  }
-
-  reports.slice(0, 5).forEach((report) => {
-    const item = document.createElement("li");
-    const createdAt = new Date(report.createdAt).toLocaleString();
-    item.innerHTML = `<strong>${report.reportId}</strong><br><span>${report.wallet.slice(0, 8)}...${report.wallet.slice(-8)} • ${report.score}/100 • ${report.status.label}</span><br><span>${createdAt}</span>`;
-    recentReportsList.appendChild(item);
-  });
-}
-
-function renderWatchlist(entries) {
-  watchlistList.innerHTML = "";
-
-  if (!entries.length) {
-    const item = document.createElement("li");
-    item.textContent = "No watchlist events yet.";
-    watchlistList.appendChild(item);
-    return;
-  }
-
-  entries.slice(0, 5).forEach((entry) => {
-    const item = document.createElement("li");
-    const createdAt = new Date(entry.createdAt).toLocaleString();
-    item.innerHTML = `<strong>${entry.wallet.slice(0, 8)}...${entry.wallet.slice(-8)}</strong><br><span>${entry.watched.label} • ${entry.compromised.label}</span><br><span>${createdAt}</span>`;
-    watchlistList.appendChild(item);
-  });
+function renderStaticOnlyPanels() {
+  recentReportsList.innerHTML = "<li>Recent stored reports are disabled in the static GitHub Pages version.</li>";
+  watchlistList.innerHTML = "<li>Watchlist history is disabled in the static GitHub Pages version.</li>";
+  reviewNoteInput.placeholder = "Manual review notes are disabled in the static GitHub Pages version.";
+  reviewNoteInput.disabled = true;
+  reviewLabel.disabled = true;
 }
 
 function formatStatusLabel(label) {
   if (label === "Safe") {
-    return "✅ Safe";
+    return "Safe";
   }
 
   if (label === "Risky") {
-    return "⚠️ Risky";
+    return "Risky";
   }
 
-  return "🚨 High Risk";
+  return "High Risk";
 }
 
 function toStatusClassName(level) {
@@ -322,18 +584,6 @@ function toSignalBadgeClass(level) {
   }
 
   if (level === "warning") {
-    return "signal-badge-warning";
-  }
-
-  return "signal-badge-danger";
-}
-
-function toManualReviewBadgeClass(label) {
-  if (label === "trusted") {
-    return "signal-badge-safe";
-  }
-
-  if (label === "under_review") {
     return "signal-badge-warning";
   }
 
@@ -378,48 +628,15 @@ function downloadReport() {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-
   link.href = url;
   link.download = `solpolice-report-${timestamp}.txt`;
   link.click();
-
   URL.revokeObjectURL(url);
   showFeedback("Trust report downloaded.");
 }
 
-async function saveManualReview() {
-  if (!currentAnalyzedWallet) {
-    showFeedback("Analyze a wallet first before saving a manual review.");
-    return;
-  }
-
-  try {
-    const response = await fetch(REVIEW_API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        wallet: currentAnalyzedWallet,
-        label: reviewLabel.value,
-        note: reviewNoteInput.value.trim()
-      })
-    });
-
-    const payload = await response.json();
-
-    if (!response.ok) {
-      throw new Error(payload.error || "Failed to save manual review.");
-    }
-
-    manualReviewStatus.textContent = payload.manualReview.title;
-    manualReviewStatus.className = `signal-value signal-badge ${toManualReviewBadgeClass(payload.manualReview.label)}`;
-    manualReviewNote.textContent = payload.manualReview.note;
-    await loadHistoryPanels();
-    showFeedback("Manual review saved.");
-  } catch (error) {
-    showFeedback(error.message || "Failed to save manual review.");
-  }
+function explainManualReviewUnavailable() {
+  showFeedback("Manual review is only available in the backend-hosted SolPolice version.");
 }
 
 function loadThemePreference() {
