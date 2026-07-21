@@ -486,6 +486,26 @@ function getWalletProvider() {
   return null;
 }
 
+function extractPublicKey(provider, resp) {
+  const candidates = [
+    resp?.publicKey,
+    resp?.publicKey?.toString?.(),
+    provider?.publicKey,
+    provider?.publicKey?.toString?.()
+  ];
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (typeof candidate === "string" && candidate.length >= 32) return candidate;
+    if (typeof candidate?.toString === "function") {
+      const str = candidate.toString();
+      if (str.length >= 32) return str;
+    }
+  }
+
+  return null;
+}
+
 function initWalletConnection() {
   connectWalletButton.addEventListener("click", handleConnectWallet);
   disconnectWalletButton.addEventListener("click", handleDisconnectWallet);
@@ -498,9 +518,11 @@ async function tryEagerConnect() {
 
   try {
     const resp = await wallet.provider.connect({ onlyIfTrusted: true });
-    const publicKey = resp.publicKey.toString();
-    setConnectedState(publicKey, wallet);
-    listenForWalletEvents(wallet.provider);
+    const publicKey = extractPublicKey(wallet.provider, resp);
+    if (publicKey) {
+      setConnectedState(publicKey, wallet);
+      listenForWalletEvents(wallet.provider);
+    }
   } catch {
     // Not trusted yet — user must click Connect manually
   }
@@ -525,7 +547,13 @@ async function handleConnectWallet() {
     connectWalletButton.innerHTML = `<span class="wallet-icon"></span>Connecting...`;
 
     const resp = await wallet.provider.connect();
-    const publicKey = resp.publicKey.toString();
+    const publicKey = extractPublicKey(wallet.provider, resp);
+
+    if (!publicKey) {
+      showFeedback("Wallet connected but could not read public key. Try again.");
+      return;
+    }
+
     setConnectedState(publicKey, wallet);
     listenForWalletEvents(wallet.provider);
     walletInput.value = publicKey;
