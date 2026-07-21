@@ -17,7 +17,10 @@
           <img class="brand-logo" src="assets/solpolice-logo.png" alt="SolPolice logo">
           <span class="brand-pill">SolPolice</span>
         </div>
-        <button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false">Light Mode</button>
+        <nav class="topbar-nav">
+          <a href="rent-recovery.html" class="nav-link">Rent Recovery</a>
+          <button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false">Light Mode</button>
+        </nav>
       </div>
 
       <p class="eyebrow">Wallet intelligence for Solana</p>
@@ -43,7 +46,7 @@
           <input
             id="walletInput"
             type="text"
-            placeholder="Paste Solana wallet address"
+            placeholder="Paste Solana wallet address or connect wallet"
             autocomplete="off"
             spellcheck="false"
           >
@@ -51,14 +54,24 @@
         </div>
 
         <div class="quick-actions">
+          <button id="connectWalletButton" class="wallet-connect-button" type="button">
+            <span class="wallet-icon"></span>
+            Connect Wallet
+          </button>
           <button id="sampleWalletButton" class="secondary-button" type="button">Use Sample Wallet</button>
+        </div>
+
+        <div id="walletStatus" class="wallet-status hidden">
+          <span id="walletStatusIcon" class="wallet-status-dot"></span>
+          <span id="walletStatusText"></span>
+          <button id="disconnectWalletButton" class="wallet-disconnect-btn" type="button">&times;</button>
         </div>
 
         <p id="feedbackMessage" class="feedback-message" aria-live="polite"></p>
       </form>
     </section>
 
-    <section class="feature-teaser-card">
+    <a href="rent-recovery.html" class="feature-teaser-card feature-teaser-link" style="text-decoration: none; color: inherit;">
       <div class="feature-teaser-copy">
         <p class="card-label">Coming Next</p>
         <h2>Rent Recovery</h2>
@@ -68,9 +81,9 @@
       </div>
       <div class="feature-teaser-badge">
         <span>Roadmap</span>
-        <strong>SOL Rent Recovery</strong>
+        <strong>SOL Rent Recovery &rarr;</strong>
       </div>
-    </section>
+    </a>
 
     <section id="resultSection" class="result-section hidden" aria-live="polite">
       <article class="result-card">
@@ -106,6 +119,11 @@
           <div class="metric-box">
             <span class="metric-label">Transaction Count</span>
             <p id="transactionCount" class="metric-value">0</p>
+          </div>
+
+          <div class="metric-box">
+            <span class="metric-label">Token Holdings</span>
+            <p id="tokenCount" class="metric-value">0</p>
           </div>
         </div>
 

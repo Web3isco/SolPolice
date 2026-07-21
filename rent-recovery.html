@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SOL Rent Recovery — Coming Soon | SolPolice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .rent-hero {
+      text-align: center;
+      padding: 80px 28px 60px;
+    }
+
+    .rent-hero .eyebrow {
+      margin-bottom: 16px;
+    }
+
+    .rent-hero h1 {
+      margin-top: 10px;
+      font-size: clamp(2.2rem, 5vw, 4rem);
+      background: linear-gradient(135deg, var(--accent-green), var(--accent-blue));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .rent-hero .subtitle {
+      margin: 20px auto 0;
+      max-width: 640px;
+      color: var(--text-soft);
+      line-height: 1.8;
+      font-size: 1.1rem;
+    }
+
+    .coming-soon-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 36px;
+      padding: 16px 32px;
+      border-radius: 999px;
+      font-family: "Space Grotesk", sans-serif;
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      background: linear-gradient(135deg, rgba(20, 241, 149, 0.12), rgba(0, 194, 255, 0.12));
+      border: 1px solid rgba(20, 241, 149, 0.25);
+      color: var(--accent-green);
+      animation: pulseGlow 2.5s ease-in-out infinite;
+    }
+
+    .coming-soon-badge .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      animation: blink 1.6s ease-in-out infinite;
+    }
+
+    .rent-features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+      max-width: 920px;
+      margin: 48px auto 0;
+    }
+
+    .rent-feature-card {
+      background: var(--secondary-bg);
+      border: 1px solid var(--secondary-border);
+      border-radius: 22px;
+      padding: 28px 24px;
+      text-align: left;
+    }
+
+    .rent-feature-card .feature-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      font-size: 1.4rem;
+      margin-bottom: 16px;
+    }
+
+    .rent-feature-card .feature-icon.green {
+      background: rgba(20, 241, 149, 0.12);
+      border: 1px solid rgba(20, 241, 149, 0.25);
+    }
+
+    .rent-feature-card .feature-icon.purple {
+      background: rgba(153, 69, 255, 0.12);
+      border: 1px solid rgba(153, 69, 255, 0.25);
+    }
+
+    .rent-feature-card .feature-icon.blue {
+      background: rgba(0, 194, 255, 0.12);
+      border: 1px solid rgba(0, 194, 255, 0.25);
+    }
+
+    .rent-feature-card h3 {
+      margin-bottom: 10px;
+      font-size: 1.1rem;
+    }
+
+    .rent-feature-card p {
+      margin: 0;
+      color: var(--text-soft);
+      line-height: 1.7;
+      font-size: 0.98rem;
+    }
+
+    .rent-cta {
+      text-align: center;
+      margin-top: 52px;
+      padding: 36px 28px;
+      border-radius: 24px;
+      background: linear-gradient(135deg, rgba(20, 241, 149, 0.06), rgba(153, 69, 255, 0.08));
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .rent-cta p {
+      color: var(--text-soft);
+      margin: 0 0 20px;
+      line-height: 1.7;
+      max-width: 520px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(20, 241, 149, 0); }
+      50% { box-shadow: 0 0 24px 4px rgba(20, 241, 149, 0.12); }
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    @media (max-width: 760px) {
+      .rent-hero {
+        padding: 48px 20px 40px;
+      }
+
+      .rent-features {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <section class="hero-card rent-hero">
+      <div class="topbar">
+        <div class="brand-lockup">
+          <a href="index.html" class="back-link">&larr; SolPolice</a>
+        </div>
+        <a href="index.html" class="secondary-button nav-back-btn">Back to Trust Check</a>
+      </div>
+
+      <p class="eyebrow">SolPolice Roadmap</p>
+      <h1>SOL Rent Recovery</h1>
+      <p class="subtitle">
+        Reclaim stranded SOL from empty token accounts. SolPolice will scan your wallet,
+        find rent locked in accounts you no longer use, and help you recover it — all from one place.
+      </p>
+
+      <div class="coming-soon-badge">
+        <span class="dot"></span>
+        Coming Soon
+      </div>
+    </section>
+
+    <section class="hero-card" style="margin-top: 28px; padding: 36px 28px;">
+      <div class="rent-features">
+        <div class="rent-feature-card">
+          <div class="feature-icon green">🔍</div>
+          <h3>Auto-Detect Empty Accounts</h3>
+          <p>SolPolice will scan your wallet and identify token accounts that hold zero balance but still lock up SOL rent.</p>
+        </div>
+
+        <div class="rent-feature-card">
+          <div class="feature-icon purple">💰</div>
+          <h3>Recover Stranded SOL</h3>
+          <p>Close empty accounts and reclaim the rent lamports back to your wallet in a single batched transaction.</p>
+        </div>
+
+        <div class="rent-feature-card">
+          <div class="feature-icon blue">⚡</div>
+          <h3>One-Click Recovery</h3>
+          <p>Connect your wallet, review the accounts to close, and recover your SOL with one click. No manual work needed.</p>
+        </div>
+      </div>
+
+      <div class="rent-cta">
+        <p>
+          This feature is under active development. SolPolice will combine wallet trust scoring
+          with rent recovery so you can both protect and optimize your Solana wallet from a single dashboard.
+        </p>
+        <a href="index.html" class="secondary-button">Explore Trust Scoring &rarr;</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -34,6 +34,7 @@ jobs:
         run: |
           mkdir -p dist
           cp index.html dist/
+          cp rent-recovery.html dist/
           cp script.js dist/
           cp style.css dist/
           cp -R assets dist/assets
